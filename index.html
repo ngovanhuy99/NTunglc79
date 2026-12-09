@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <title>NguyenTung2907</title>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; user-select:none; }
+        body { font-family:'Roboto',sans-serif; background:#000; overflow:hidden; height:100vh; }
+        iframe { width:100vw; height:100vh; border:none; position:fixed; top:0; left:0; z-index:1; }
+        #zuka-root { position:fixed; top:100px; left:20px; z-index:9999999; display:flex; align-items:center; touch-action:none; cursor:move; }
+        .robot-icon { width:105px; height:auto; margin-right:-15px; z-index:10; filter:drop-shadow(0 0 5px rgba(255,255,255,0.2)); }
+        .frosted-panel { background:rgba(255,255,255,0.15); backdrop-filter:blur(12px) saturate(150%); -webkit-backdrop-filter:blur(12px) saturate(150%); border:1px solid rgba(255,255,255,0.3); border-radius:20px; padding:12px 25px 12px 30px; box-shadow:0 8px 32px rgba(0,0,0,0.3); min-width:210px; }
+        .text-row { color:#fff; font-size:17px; line-height:1.5; font-weight:500; text-shadow:1px 1px 2px rgba(0,0,0,0.3); }
+        .label { opacity:0.9; }
+        .val   { font-weight:700; }
+        .scanning { color:#fff !important; }
+        .pred-tai { color:#fff !important; }
+        .pred-xiu { color:#fff !important; }
+        .reveal-anim { animation:revealPop .45s cubic-bezier(.175,.885,.32,1.275) both; }
+        @keyframes revealPop {
+            0%   { opacity:0; transform:scale(.7); }
+            100% { opacity:1; transform:scale(1);  }
+        }
+
+        #login-overlay { position:fixed; inset:0; z-index:2147483647; display:flex; align-items:center; justify-content:center; padding:20px; background:linear-gradient(135deg,#080812,#17102b); font-family:Roboto,sans-serif; }
+        #login-card { width:min(100%,360px); padding:28px 22px; border:1px solid rgba(255,255,255,.22); border-radius:20px; background:rgba(255,255,255,.09); box-shadow:0 18px 55px rgba(0,0,0,.45); color:#fff; text-align:center; }
+        #login-card h2 { margin-bottom:8px; font-size:24px; }
+        #login-card p { color:#c9c4d8; font-size:13px; margin-bottom:18px; }
+        #license-key { width:100%; padding:14px; border-radius:10px; border:1px solid #777; background:#090912; color:#fff; font-size:16px; text-align:center; outline:none; text-transform:uppercase; }
+        #login-button { width:100%; margin-top:12px; padding:14px; border:0; border-radius:10px; background:#8b5cf6; color:white; font-size:16px; font-weight:700; }
+        #login-error { min-height:20px; margin-top:12px; color:#ff8d9a; font-size:13px; }
+        body.locked iframe, body.locked #zuka-root { visibility:hidden; }
+
+    </style>
+</head>
+<body class="locked">
+
+<div id="login-overlay">
+  <div id="login-card">
+    <h2>NguyenTung2907</h2>
+    <p>Nhập key để tiếp tục sử dụng</p>
+    <input id="license-key" type="text" autocomplete="off" placeholder="NHẬP KEY CỦA BẠN">
+    <button id="login-button" type="button">ĐĂNG NHẬP</button>
+    <div id="login-error"></div>
+  </div>
+</div>
+
+
+<iframe src="https://play.lc79d.vin/"></iframe>
+
+<div id="zuka-root">
+    <img src="https://files.catbox.moe/u9pf9n.gif" class="robot-icon" alt="Bot">
+    <div class="frosted-panel">
+        <div id="info-rows">
+            <div class="text-row">
+                <span class="label">#phiên : </span>
+                <span id="session-id" class="val">-------</span>
+            </div>
+            <div class="text-row">
+                <span class="label">Dự Đoán : </span>
+                <span id="prediction-text" class="val">Đang quét...</span>
+            </div>
+        </div>
+        <div id="waiting-row" class="text-row" style="display:none">
+            <span id="waiting-text" class="val scanning">Đang phân tích</span>
+        </div>
+    </div>
+</div>
+
+
+<script>
+(function () {
+  // KEY : xác thực phía trình duyệt, phù hợp khóa đơn giản/offline.
+  // Muốn chống chia sẻ key hoặc sửa mã nguồn cần máy chủ xác thực riêng.
+  const LICENSES = {
+    "NTUNG-1D-8K4P-2M7Q": 1,
+    "NTUNG-3D-9R2X-5N6B": 3,
+    "NTUNG-7D-4T8H-3W1C": 7,
+    "NTUNG-30D-6Y2F-9J5L": 30
+  };
+  const STORE = "damdom_license_expiry_v1";
+  const overlay = document.getElementById("login-overlay");
+  const input = document.getElementById("license-key");
+  const button = document.getElementById("login-button");
+  const error = document.getElementById("login-error");
+
+  function unlock() {
+    overlay.style.display = "none";
+    document.body.classList.remove("locked");
+  }
+  function attemptLogin() {
+    const key = input.value.trim().toUpperCase();
+    const now = Date.now();
+    let expiry = Number(localStorage.getItem(STORE) || 0);
+
+    const days = LICENSES[key];
+    if (expiry > now) {
+      // Key hợp lệ đã kích hoạt và còn hạn: chỉ cho vào khi nhập đúng key đó.
+      const savedKey = localStorage.getItem("damdom_license_key_v1");
+      if (savedKey && savedKey === key) {
+        unlock();
+        return;
+      }
+      error.textContent = "Key không đúng hoặc không được hỗ trợ.";
+      return;
+    }
+
+    if (!days) {
+      error.textContent = "Key không đúng hoặc không được hỗ trợ.";
+      return;
+    }
+    expiry = now + days * 24 * 60 * 60 * 1000;
+    localStorage.setItem(STORE, String(expiry));
+    localStorage.setItem("damdom_license_key_v1", key);
+    unlock();
+  }
+
+  // Luôn hiện màn hình nhập key khi tải/mở lại trang.
+  button.addEventListener("click", attemptLogin);
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") attemptLogin();
+  });
+  input.focus();
+})();
+</script>
+
+<script>
+const dragRoot = document.getElementById("zuka-root");
+let isDragging=false, startX, startY, iX, iY;
+
+dragRoot.onmousedown = dragRoot.ontouchstart = function(e){
+    isDragging=true;
+    const cx=e.touches?e.touches[0].clientX:e.clientX;
+    const cy=e.touches?e.touches[0].clientY:e.clientY;
+    startX=cx; startY=cy; iX=dragRoot.offsetLeft; iY=dragRoot.offsetTop;
+    dragRoot.style.transition="none";
+};
+document.onmousemove = document.ontouchmove = function(e){
+    if(!isDragging) return;
+    const cx=e.touches?e.touches[0].clientX:e.clientX;
+    const cy=e.touches?e.touches[0].clientY:e.clientY;
+    dragRoot.style.left=(iX+(cx-startX))+"px";
+    dragRoot.style.top=(iY+(cy-startY))+"px";
+};
+document.onmouseup = document.ontouchend = ()=>{ isDragging=false; };
+
+function buildRuns(results){
+    if(!results.length) return [];
+    const runs=[]; let cur=results[0], cnt=1;
+    for(let i=1;i<results.length;i++){
+        if(results[i]===cur) cnt++;
+        else{ runs.push({val:cur,len:cnt}); cur=results[i]; cnt=1; }
+    }
+    runs.push({val:cur,len:cnt}); return runs;
+}
+
+function currentRun(results){
+    if(!results.length) return {val:null,len:0};
+    const val=results[results.length-1]; let len=1;
+    for(let i=results.length-2;i>=0;i--){
+        if(results[i]===val) len++; else break;
+    }
+    return {val,len};
+}
+
+const flip=v=>v==='T'?'X':'T';
+
+function cauBet(res){
+    const cr=currentRun(res); if(!cr.val||cr.len<2) return {pred:null,conf:0};
+    if(cr.len>=2&&cr.len<=4) return {pred:cr.val, conf:55+cr.len*3};
+    return {pred:null,conf:0};
+}
+
+function cauBetDaiBe(res){
+    const cr=currentRun(res); if(!cr.val) return {pred:null,conf:0};
+    if(cr.len>=8) return {pred:flip(cr.val), conf:78};
+    if(cr.len>=6) return {pred:flip(cr.val), conf:70};
+    if(cr.len>=5) return {pred:flip(cr.val), conf:63};
+    return {pred:null,conf:0};
+}
+
+function cau11(res){
+    const w=res.slice(-8); if(w.length<4) return {pred:null,conf:0};
+    const alt=w.every((v,i)=>i===0||v!==w[i-1]);
+    if(alt) return {pred:flip(w[w.length-1]), conf:76};
+    return {pred:null,conf:0};
+}
+
+function cau22(res){
+    const runs=buildRuns(res); if(runs.length<4) return {pred:null,conf:0};
+    const last4=runs.slice(-4);
+    const isAlt=last4.every((r,i)=>i===0||r.val!==last4[i-1].val);
+    if(last4.every(r=>r.len===2)&&isAlt){
+        const lr=runs[runs.length-1];
+        return {pred:lr.len>=2?flip(lr.val):lr.val, conf:70};
+    }
+    return {pred:null,conf:0};
+}
+
+function cau33(res){
+    const runs=buildRuns(res); if(runs.length<4) return {pred:null,conf:0};
+    const last4=runs.slice(-4);
+    const isAlt=last4.every((r,i)=>i===0||r.val!==last4[i-1].val);
+    if(last4.every(r=>r.len===3)&&isAlt){
+        const lr=runs[runs.length-1];
+        return {pred:lr.len>=3?flip(lr.val):lr.val, conf:67};
+    }
+    return {pred:null,conf:0};
+}
+
+function cau12(res){
+    const runs=buildRuns(res); if(runs.length<5) return {pred:null,conf:0};
+    const last5=runs.slice(-5);
+    const lens=last5.map(r=>r.len);
+    const isAlt=last5.every((r,i)=>i===0||r.val!==last5[i-1].val);
+    if(!isAlt) return {pred:null,conf:0};
+    const pat=[1,2,1,2,1]; const pat2=[2,1,2,1,2];
+    if(lens.join()===pat.join()||lens.join()===pat2.join()){
+        const lr=runs[runs.length-1];
+        const expLen=lens[lens.length-2]===1?2:1;
+        return {pred:lr.len>=expLen?flip(lr.val):lr.val, conf:65};
+    }
+    return {pred:null,conf:0};
+}
+
+function cau21(res){
+    const runs=buildRuns(res); if(runs.length<5) return {pred:null,conf:0};
+    const last5=runs.slice(-5);
+    const lens=last5.map(r=>r.len);
+    const isAlt=last5.every((r,i)=>i===0||r.val!==last5[i-1].val);
+    if(!isAlt) return {pred:null,conf:0};
+    const pat=[2,1,2,1,2]; const pat2=[1,2,1,2,1];
+    if(lens.join()===pat.join()||lens.join()===pat2.join()){
+        const lr=runs[runs.length-1];
+        const expLen=lens[lens.length-2]===2?1:2;
+        return {pred:lr.len>=expLen?flip(lr.val):lr.val, conf:65};
+    }
+    return {pred:null,conf:0};
+}
+
+function cau31(res){
+    const runs=buildRuns(res); if(runs.length<5) return {pred:null,conf:0};
+    const last5=runs.slice(-5);
+    const lens=last5.map(r=>r.len);
+    const isAlt=last5.every((r,i)=>i===0||r.val!==last5[i-1].val);
+    if(!isAlt) return {pred:null,conf:0};
+    const pat=[3,1,3,1,3]; const pat2=[1,3,1,3,1];
+    if(lens.join()===pat.join()||lens.join()===pat2.join()){
+        const lr=runs[runs.length-1];
+        const expLen=lens[lens.length-2]===3?1:3;
+        return {pred:lr.len>=expLen?flip(lr.val):lr.val, conf:64};
+    }
+    return {pred:null,conf:0};
+}
+
+function cau13(res){
+    const runs=buildRuns(res); if(runs.length<5) return {pred:null,conf:0};
+    const last5=runs.slice(-5);
+    const lens=last5.map(r=>r.len);
+    const isAlt=last5.every((r,i)=>i===0||r.val!==last5[i-1].val);
+    if(!isAlt) return {pred:null,conf:0};
+    const pat=[1,3,1,3,1]; const pat2=[3,1,3,1,3];
+    if(lens.join()===pat.join()||lens.join()===pat2.join()){
+        const lr=runs[runs.length-1];
+        const expLen=lens[lens.length-2]===1?3:1;
+        return {pred:lr.len>=expLen?flip(lr.val):lr.val, conf:63};
+    }
+    return {pred:null,conf:0};
+}
+
+function cau23(res){
+    const runs=buildRuns(res); if(runs.length<5) return {pred:null,conf:0};
+    const last5=runs.slice(-5);
+    const lens=last5.map(r=>r.len);
+    const isAlt=last5.every((r,i)=>i===0||r.val!==last5[i-1].val);
+    if(!isAlt) return {pred:null,conf:0};
+    const pat=[2,3,2,3,2]; const pat2=[3,2,3,2,3];
+    if(lens.join()===pat.join()||lens.join()===pat2.join()){
+        const lr=runs[runs.length-1];
+        const expLen=lens[lens.length-2]===2?3:2;
+        return {pred:lr.len>=expLen?flip(lr.val):lr.val, conf:63};
+    }
+    return {pred:null,conf:0};
+}
+
+function cauDaoChieu(res){
+    const runs=buildRuns(res); if(runs.length<6) return {pred:null,conf:0};
+    const last6=runs.slice(-6);
+    const prev3=last6.slice(0,3); const cur3=last6.slice(3);
+    const prevAvg=prev3.reduce((s,r)=>s+r.len,0)/3;
+    const curAvg=cur3.reduce((s,r)=>s+r.len,0)/3;
+    if(prevAvg>=3&&curAvg<=1.5){
+        return {pred:flip(runs[runs.length-1].val), conf:62};
+    }
+    return {pred:null,conf:0};
+}
+
+function markov2(res){
+    if(res.length<8) return {pred:null,conf:0};
+    const map={};
+    for(let i=0;i<res.length-2;i++){
+        const key=res[i]+res[i+1];
+        if(!map[key]) map[key]={T:0,X:0};
+        map[key][res[i+2]]++;
+    }
+    const n=res.length;
+    const key=res[n-2]+res[n-1];
+    const entry=map[key]; if(!entry) return {pred:null,conf:0};
+    const tot=entry.T+entry.X; if(!tot) return {pred:null,conf:0};
+    const pred=entry.T>=entry.X?'T':'X';
+    const conf=Math.round(100*Math.max(entry.T,entry.X)/tot);
+    return {pred,conf};
+}
+
+function markov1(res){
+    if(res.length<5) return {pred:null,conf:0};
+    const tr={TT:0,TX:0,XT:0,XX:0};
+    for(let i=0;i<res.length-1;i++) tr[res[i]+res[i+1]]++;
+    const last=res[res.length-1];
+    const toT=last==='T'?tr.TT:tr.XT;
+    const toX=last==='T'?tr.TX:tr.XX;
+    const tot=toT+toX; if(!tot) return {pred:null,conf:0};
+    const pred=toT>=toX?'T':'X';
+    return {pred, conf:Math.round(100*Math.max(toT,toX)/tot)};
+}
+
+function cauChuKy(res){
+    if(res.length<10) return {pred:null,conf:0};
+    const n=res.length;
+    for(let p=2;p<=10;p++){
+        if(n<p*3) continue;
+        const check=Math.min(p*3,n-p);
+        let hits=0;
+        for(let i=0;i<check;i++)
+            if(res[n-1-i]===res[n-1-i-p]) hits++;
+        if(hits/check>=0.82)
+            return {pred:res[n-p], conf:68+Math.round(p/2)};
+    }
+    return {pred:null,conf:0};
+}
+
+function cauMatCanBang(res){
+    const w=res.slice(-15); if(w.length<10) return {pred:null,conf:0};
+    const tC=w.filter(r=>r==='T').length;
+    const ratio=tC/w.length;
+    if(ratio>=0.73) return {pred:'X',conf:68};
+    if(ratio<=0.27) return {pred:'T',conf:68};
+    return {pred:null,conf:0};
+}
+
+function cauMomentum(res){
+    const w=res.slice(-10); if(w.length<5) return {pred:null,conf:0};
+    let tS=0,xS=0;
+    w.forEach((r,i)=>{ const wt=(i+1)/w.length; r==='T'?tS+=wt:xS+=wt; });
+    const tot=tS+xS;
+    const pred=tS>=xS?'T':'X';
+    return {pred, conf:Math.min(Math.round(54+42*Math.abs(tS-xS)/tot),73)};
+}
+
+function cauStreakVsAvg(res){
+    const runs=buildRuns(res); if(runs.length<5) return {pred:null,conf:0};
+    const lr=runs[runs.length-1];
+    const hist=runs.slice(0,-1).filter(r=>r.val===lr.val);
+    if(!hist.length) return {pred:null,conf:0};
+    const avg=hist.reduce((s,r)=>s+r.len,0)/hist.length;
+    return lr.len>=avg?{pred:flip(lr.val),conf:64}:{pred:lr.val,conf:57};
+}
+
+function cauGuong(res){
+    if(res.length<12) return {pred:null,conf:0};
+    const w=res.slice(-12);
+    const half=6;
+    let mirror=0;
+    for(let i=0;i<half;i++)
+        if(w[i]!==w[11-i]) mirror++;
+    if(mirror<=1){
+        const mirrorIdx=11-(res.length%12);
+        if(mirrorIdx>=0&&mirrorIdx<12)
+            return {pred:w[mirrorIdx], conf:61};
+    }
+    return {pred:null,conf:0};
+}
+
+function cauNhip4(res){
+    if(res.length<12) return {pred:null,conf:0};
+    const n=res.length;
+    let hits=0;
+    for(let i=0;i<8;i++)
+        if(res[n-1-i]===res[n-5-i]) hits++;
+    if(hits>=6) return {pred:res[n-4], conf:66};
+    return {pred:null,conf:0};
+}
+
+function cauDoiNghich(res){
+    const w=res.slice(-10); if(w.length<8) return {pred:null,conf:0};
+    const alt=w.every((v,i)=>i===0||v!==w[i-1]);
+    if(alt&&w.length>=8) return {pred:w[w.length-1], conf:60};
+    return {pred:null,conf:0};
+}
+
+// ─── NEW STRATEGIES ───────────────────────────────────────────────────────────
+
+// Cầu đảo: run cuối đang đảo chiều liên tục, độ dài tăng dần (1→2→3) → bẻ hướng
+function cauDao(res){
+    const runs=buildRuns(res); if(runs.length<5) return {pred:null,conf:0};
+    const last5=runs.slice(-5);
+    const isAlt=last5.every((r,i)=>i===0||r.val!==last5[i-1].val);
+    if(!isAlt) return {pred:null,conf:0};
+    const lens=last5.map(r=>r.len);
+    const inc=lens[3]<lens[4]&&lens[2]<lens[3];
+    if(inc) return {pred:flip(last5[4].val), conf:66};
+    return {pred:null,conf:0};
+}
+
+// Cầu thuận: run hiện tại cùng màu với run trước (không đảo) và dài → tiếp tục
+function cauThuan(res){
+    const runs=buildRuns(res); if(runs.length<3) return {pred:null,conf:0};
+    const cur=runs[runs.length-1];
+    const prev=runs[runs.length-2];
+    if(cur.val===prev.val) return {pred:null,conf:0};
+    if(cur.len>=2&&prev.len>=2) return {pred:cur.val, conf:64};
+    return {pred:null,conf:0};
+}
+
+// Cầu nghịch: pattern 1-1 đang chạy ổn định → tiếp tục đảo
+function cauNghich(res){
+    const runs=buildRuns(res); if(runs.length<4) return {pred:null,conf:0};
+    const last4=runs.slice(-4);
+    const isAlt=last4.every((r,i)=>i===0||r.val!==last4[i-1].val);
+    if(!isAlt) return {pred:null,conf:0};
+    if(last4.every(r=>r.len===1))
+        return {pred:flip(last4[3].val), conf:68};
+    return {pred:null,conf:0};
+}
+
+// Cầu nghiêng Tài: Tài chiếm ưu thế rõ + momentum Tài đang tăng
+function cauNghiengTai(res){
+    const w=res.slice(-12); if(w.length<8) return {pred:null,conf:0};
+    const tC=w.filter(r=>r==='T').length;
+    const ratio=tC/w.length;
+    const last5=res.slice(-5).filter(r=>r==='T').length;
+    if(ratio>=0.65&&last5>=3) return {pred:'T', conf:64};
+    return {pred:null,conf:0};
+}
+
+// Cầu nghiêng Xỉu: Xỉu chiếm ưu thế rõ + momentum Xỉu đang tăng
+function cauNghiengXiu(res){
+    const w=res.slice(-12); if(w.length<8) return {pred:null,conf:0};
+    const xC=w.filter(r=>r==='X').length;
+    const ratio=xC/w.length;
+    const last5=res.slice(-5).filter(r=>r==='X').length;
+    if(ratio>=0.65&&last5>=3) return {pred:'X', conf:64};
+    return {pred:null,conf:0};
+}
+
+function ensemblePredict(results){
+    if(results.length<3){
+        const cr=currentRun(results);
+        return {prediction:cr.val||'T'};
+    }
+
+    const methods=[
+        {weight:1.8, ...markov2(results)},
+        {weight:1.6, ...markov1(results)},
+        {weight:1.5, ...cauChuKy(results)},
+        {weight:1.4, ...cau11(results)},
+        {weight:1.4, ...cau22(results)},
+        {weight:1.4, ...cauNghich(results)},
+        {weight:1.3, ...cau33(results)},
+        {weight:1.3, ...cauBetDaiBe(results)},
+        {weight:1.3, ...cauDao(results)},
+        {weight:1.2, ...cau12(results)},
+        {weight:1.2, ...cau21(results)},
+        {weight:1.2, ...cau31(results)},
+        {weight:1.2, ...cau13(results)},
+        {weight:1.2, ...cauThuan(results)},
+        {weight:1.1, ...cau23(results)},
+        {weight:1.1, ...cauStreakVsAvg(results)},
+        {weight:1.1, ...cauNhip4(results)},
+        {weight:1.1, ...cauNghiengTai(results)},
+        {weight:1.1, ...cauNghiengXiu(results)},
+        {weight:1.0, ...cauMatCanBang(results)},
+        {weight:1.0, ...cauMomentum(results)},
+        {weight:0.9, ...cauDaoChieu(results)},
+        {weight:0.9, ...cauGuong(results)},
+        {weight:0.8, ...cauBet(results)},
+        {weight:0.7, ...cauDoiNghich(results)},
+    ];
+
+    let tScore=0, xScore=0;
+    for(const m of methods){
+        if(!m.pred||m.conf<50) continue;
+        const s=m.conf*m.weight;
+        m.pred==='T'?tScore+=s:xScore+=s;
+    }
+
+    if(tScore===0&&xScore===0){
+        const cr=currentRun(results);
+        return {prediction:cr.val||'T'};
+    }
+
+    const prediction=tScore>=xScore?'T':'X';
+    return {prediction};
+}
+
+const sessionEl  = document.getElementById("session-id");
+const predictEl  = document.getElementById("prediction-text");
+const infoRows   = document.getElementById("info-rows");
+const waitingRow = document.getElementById("waiting-row");
+const waitingTxt = document.getElementById("waiting-text");
+
+let lastSessionId = null;
+let pendingPred   = null;
+let revealTimer   = null;
+let dotTimer      = null;
+let isWaiting     = false;
+
+function showWaiting(){
+    isWaiting=true;
+    infoRows.style.display="none";
+    waitingRow.style.display="block";
+    if(dotTimer) clearInterval(dotTimer);
+    let d=0;
+    waitingTxt.textContent="Đang phân tích";
+    dotTimer=setInterval(()=>{
+        d=(d+1)%4;
+        waitingTxt.textContent="Đang phân tích"+".".repeat(d);
+    },420);
+}
+
+function revealPrediction(pred, sessId){
+    isWaiting=false;
+    if(dotTimer){ clearInterval(dotTimer); dotTimer=null; }
+    waitingRow.style.display="none";
+    infoRows.style.display="block";
+    sessionEl.textContent=sessId;
+    predictEl.className="val "+(pred==='T'?'pred-tai':'pred-xiu');
+    void predictEl.offsetWidth;
+    predictEl.classList.add("reveal-anim");
+    predictEl.textContent=pred==='T'?'TÀI':'XỈU';
+}
+
+const API_URL="https://wtxmd52.tele68.com/v1/txmd5/sessions";
+
+async function updateRobot(){
+    try{
+        const res=await fetch(`${API_URL}?_=${Date.now()}`,{cache:'no-store'});
+        if(!res.ok) throw new Error("HTTP "+res.status);
+        const data=await res.json();
+        if(!data.list||!data.list.length) throw new Error("empty");
+
+        const sorted=[...data.list].sort((a,b)=>Number(a.id)-Number(b.id));
+        const results=sorted.map(s=>Number(s.point)>10?'X':'T');
+
+        const latest=data.list[0];
+        const nextSessId=Number(latest.id)+1;
+        if(isNaN(nextSessId)) return;
+
+        if(nextSessId!==lastSessionId){
+            lastSessionId=nextSessId;
+
+            const {prediction}=ensemblePredict(results);
+            pendingPred=prediction;
+
+            if(revealTimer){ clearTimeout(revealTimer); revealTimer=null; }
+
+            showWaiting();
+
+            const delay=8000+Math.random()*2000;
+            revealTimer=setTimeout(()=>revealPrediction(pendingPred, nextSessId), delay);
+        }
+
+    } catch(e){
+        if(!isWaiting && !lastSessionId){
+            predictEl.className="val";
+            predictEl.textContent="Lỗi kết nối";
+        }
+    }
+}
+
+setInterval(updateRobot, 3500);
+updateRobot();
+
+document.oncontextmenu=e=>e.preventDefault();
+</script>
+</body>
+</html>
